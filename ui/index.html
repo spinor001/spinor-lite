@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>个人空间 · Spinor Lite</title>
+  <link rel="stylesheet" href="/app/style.css">
+  <script defer src="/app/app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+          <g fill="none" stroke="currentColor" stroke-width="2" transform="rotate(-38 18 18)">
+            <ellipse cx="18" cy="18" rx="17" ry="8"/>
+            <ellipse cx="18" cy="18" rx="8" ry="17"/>
+          </g>
+          <circle cx="18" cy="18" r="3.3" fill="currentColor"/>
+        </svg>
+        SPINOR LITE
+      </div>
+      <button type="button" id="logout" class="subtle" hidden>退出登录</button>
+    </header>
+    <div class="panel">
+      <p id="notice" role="status" aria-live="polite">正在检查登录状态…</p>
+      <noscript>请启用 JavaScript 后刷新页面。</noscript>
+      <button type="button" id="retry" hidden>重新连接</button>
+      <section id="auth" hidden>
+        <h1>个人空间</h1>
+        <div class="tabs" role="group" aria-label="账号操作">
+          <button id="signin" type="button" aria-pressed="true">登录</button>
+          <button id="signup" type="button" aria-pressed="false">注册</button>
+        </div>
+        <form id="credentials" method="post" action="/auth/login">
+          <label for="username">用户名</label>
+          <input name="username" id="username" autocomplete="username" required autocapitalize="none"
+            spellcheck="false" minlength="3" maxlength="32" pattern="[a-zA-Z0-9_]{3,32}"
+            aria-describedby="usernameHelp" placeholder="请输入用户名">
+          <p class="hint" id="usernameHelp">3–32 位英文字母、数字或下划线，不区分大小写</p>
+          <div id="loginFields">
+            <label for="password">密码</label>
+            <input name="password" id="password" type="password" autocomplete="current-password"
+              required placeholder="请输入注册时生成的密码">
+          </div>
+          <p id="createHint" class="info" hidden>注册后会生成一份随机密码。密码只显示一次，丢失后无法找回。</p>
+          <button id="submit" type="submit" class="primary">登录</button>
+        </form>
+      </section>
+      <section id="backup" hidden>
+        <h1>请立即保存密码</h1>
+        <p class="hint">你的用户名为 <strong id="newUser"></strong></p>
+        <p class="info">密码只显示这一次，丢失后无法找回。请立即复制并保存到密码管理器。</p>
+        <label for="issued">登录密码</label>
+        <textarea id="issued" readonly rows="2" spellcheck="false" autocomplete="off"></textarea>
+        <button type="button" id="copy">复制密码</button>
+        <button type="button" class="primary" id="continue">已保存，进入个人空间</button>
+      </section>
+      <section id="editor" hidden>
+        <h1>私人文本</h1>
+        <p class="hint">当前账号 <strong id="owner"></strong></p>
+        <textarea id="note" rows="9" aria-label="私人文本" aria-describedby="size"
+          placeholder="在这里输入文本，保存后可在其他设备登录读取。" autocomplete="off" spellcheck="false"></textarea>
+        <div class="row details">
+          <span id="modified"></span><span id="size"></span>
+        </div>
+        <div class="row actions">
+          <button type="button" id="refresh">重新读取</button>
+          <button type="button" id="save" class="primary">保存</button>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

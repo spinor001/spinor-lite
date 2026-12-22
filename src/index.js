@@ -1,60 +1,133 @@
-import { DurableObject } from 'cloudflare:workers';
+import { DurableObject } from 'cloudflare:workers'
+import { fail, identify, json, logout, readBody, signIn } from './auth.js'
 
+// The admin room retains its original id. Each user has a separate Durable Object.
+// Recheck the room's active sessions before sending any private notification.
 export class Live extends DurableObject {
   async fetch(request) {
     if (request.method === 'POST') {
-      for (const socket of this.ctx.getWebSockets()) {
-        try { socket.send('changed') } catch { socket.close() }
+      const {owner, revoke} = await request.json()
+      if (revoke) {
+        for (const ws of this.ctx.getWebSockets(revoke)) ws.close(1008,'signed out')
+        return new Response(null,{status:204})
       }
-      return new Response(null, {status: 204})
+      const sockets = this.ctx.getWebSockets()
+      if (sockets.length) {
+        const valid = owner ? new Set((await this.env.DB.prepare(
+          'SELECT digest FROM sessions WHERE owner=? AND expires>?'
+        ).bind(owner,Date.now()).all()).results.map(row=>row.digest)) : null
+        for (const ws of sockets) {
+          try {
+            if (valid && !valid.has(this.ctx.getTags(ws)[0])) ws.close(1008,'session expired')
+            else ws.send('changed')
+          } catch { /* A client may have disconnected while D1 was queried. */ }
+        }
+      }
+      return new Response(null,{status:204})
     }
-    const [client, server] = Object.values(new WebSocketPair())
-    this.ctx.acceptWebSocket(server)
-    return new Response(null, {status:101, webSocket:client})
+    const [client,server] = Object.values(new WebSocketPair())
+    const digest = request.headers.get('X-Session-Hash')
+    this.ctx.acceptWebSocket(server,digest ? [digest] : [])
+    if (digest) server.serializeAttachment(Number(request.headers.get('X-Expires')))
+    return new Response(null,{status:101,webSocket:client})
   }
-  webSocketMessage(ws, msg) {
-    if (msg === 'ping') ws.send('pong')
-    else ws.close(1008, 'ping only')
+  webSocketMessage(ws,msg) {
+    const expires = ws.deserializeAttachment()
+    if (expires && expires <= Date.now()) ws.close(1008,'session expired')
+    else if (msg === 'ping') ws.send('pong')
+    else ws.close(1008,'ping only')
   }
-  webSocketClose(ws, code, reason) { ws.close(1000) }
+  webSocketClose(ws) { ws.close(1000) }
 }
 
-const json = (data, status=200) => Response.json(data, {status, headers:{
-  'Cache-Control':'no-store',
-  'Access-Control-Allow-Origin':'https://spinor001.github.io'
-}})
-async function authorized(req, env) {
-  if (!env.ADMIN_TOKEN) return false
-  const digest = s => crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))
-  return crypto.subtle.timingSafeEqual(await digest(req.headers.get('Authorization') || ''), await digest('Bearer '+env.ADMIN_TOKEN))
+const allowedOrigins = new Set([
+  'https://spinor-lite.spinor-46e.workers.dev',
+  'https://spinor-lite-api.pages.dev',
+  'https://api.spinor4d.com'
+])
+const statusHeaders = {'Access-Control-Allow-Origin':'https://spinor001.github.io'}
+const assetPaths = new Set(['/app/','/app/app.js','/app/style.css'])
+async function asset(env,url) {
+  url.pathname = url.pathname === '/app/' ? '/index.html' : url.pathname.slice(4)
+  const resource = await env.ASSETS.fetch(url)
+  const res = new Response(resource.body,resource)
+  res.headers.set('Cache-Control','no-store')
+  res.headers.set('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+  res.headers.set('Referrer-Policy','no-referrer')
+  res.headers.set('X-Content-Type-Options','nosniff')
+  res.headers.set('X-Frame-Options','DENY')
+  return res
+}
+
+async function handle(req,env,ctx) {
+  const url = new URL(req.url)
+  const path = url.pathname
+  const method = req.method
+  if (method === 'GET') {
+    if (path === '/') return json({service:'spinor-lite',app:'/app/',health:'/health',status:'https://spinor001.github.io/spinor-lite/'},200,statusHeaders)
+    if (path === '/health') {
+      await env.DB.prepare('SELECT id FROM accounts LIMIT 1').first()
+      return json({service:'spinor-lite',ok:true,db:true,time:new Date().toISOString()},200,statusHeaders)
+    }
+    if (path === '/app') return new Response(null,{status:302,headers:{Location:'/app/'}})
+    if (assetPaths.has(path)) return asset(env,url)
+  }
+  if (!['/auth/register','/auth/login','/auth/logout','/auth/me','/state','/live'].includes(path)) fail(404,'missing')
+  const origin = req.headers.get('Origin')
+  if (origin && !allowedOrigins.has(origin) &&
+      !(origin === url.origin && ['127.0.0.1','localhost'].includes(url.hostname))) fail(403,'origin')
+  if (req.headers.has('Sec-Fetch-Site') && !['same-origin','none'].includes(req.headers.get('Sec-Fetch-Site')))
+    fail(403,'cross_site')
+  const isJSON = req.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() === 'application/json'
+  if (path.startsWith('/auth/') && path !== '/auth/me') {
+    if (method !== 'POST') fail(405,'method')
+    if (!isJSON) fail(415,'json_required')
+    if (path !== '/auth/logout') return signIn(req,env,path === '/auth/register')
+  }
+  const user = await identify(req,env,path)
+  if (path === '/auth/me') {
+    if (method !== 'GET') fail(405,'method')
+    return json({username:user.username,expires:user.expires})
+  }
+  const room = env.LIVE.getByName(user.room)
+  if (path === '/auth/logout') {
+    const response = await logout(env,user)
+    await room.fetch('https://internal/logout',{method:'POST',body:JSON.stringify({revoke:user.digest})})
+    return response
+  }
+  if (path === '/live') {
+    if (method !== 'GET' || req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') fail(426,'websocket_required')
+    const headers = new Headers({Upgrade:'websocket'})
+    if (!user.admin) {
+      headers.set('X-Session-Hash',user.digest)
+      headers.set('X-Expires',String(user.expires))
+    }
+    return room.fetch('https://internal/live',{headers})
+  }
+  if (method === 'GET') {
+    const statement = user.admin ? env.DB.prepare('SELECT value,updated FROM state WHERE id=1') :
+      env.DB.prepare('SELECT value,updated FROM private_state WHERE owner=?').bind(user.id)
+    return json(await statement.first())
+  }
+  if (method !== 'PUT') fail(405,'method')
+  if (!user.admin && !isJSON) fail(415,'json_required')
+  if (!user.admin && !(await env.WRITE_LIMIT.limit({key:user.id})).success) fail(429,'rate_limit')
+  const data = await readBody(req,user.admin ? 4096 : 32768)
+  if (typeof data?.value !== 'string' || Object.keys(data).length !== 1) fail(400,'value_only')
+  if (new TextEncoder().encode(data.value).length > 4096) fail(413,'too_large')
+  const updated = Date.now()
+  const statement = user.admin ? env.DB.prepare('INSERT OR REPLACE INTO state(id,value,updated) VALUES(1,?,?)').bind(data.value,updated) :
+    env.DB.prepare('INSERT OR REPLACE INTO private_state(owner,value,updated) VALUES(?,?,?)').bind(user.id,data.value,updated)
+  await statement.run()
+  ctx.waitUntil(room.fetch('https://internal/change',{method:'POST',body:JSON.stringify({owner:user.id})}))
+  return json({updated})
 }
 export default {
   async fetch(req,env,ctx) {
-    const path = new URL(req.url).pathname
-    try {
-      if (path === '/' && req.method === 'GET') {
-        return json({service:'spinor-lite',health:'/health',status:'https://spinor001.github.io/spinor-lite/'})
-      }
-      if (path === '/health' && req.method === 'GET') {
-        await env.DB.prepare('SELECT id FROM state LIMIT 1').first()
-        return json({service:'spinor-lite',ok:true,db:true,time:new Date().toISOString()})
-      }
-      if (!['/state','/live'].includes(path)) return json({error:'missing'},404)
-      if (!await authorized(req,env)) return json({error:'unauthorized'},401)
-      const live = env.LIVE.getByName('state')
-      if (path === '/live') {
-        if (req.method !== 'GET' || req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return json({error:'websocket required'},426)
-        return live.fetch(req)
-      }
-      if (req.method === 'GET') return json(await env.DB.prepare('SELECT value,updated FROM state WHERE id=1').first())
-      if (req.method !== 'PUT') return json({error:'method'},405)
-      if (!req.headers.has('Content-Length') || Number(req.headers.get('Content-Length')) > 4096) return json({error:'max 4096 bytes'},413)
-      const data = await req.json().catch(()=>null)
-      if (typeof data?.value !== 'string') return json({error:'string value required'},400)
-      const updated = Date.now()
-      await env.DB.prepare('INSERT OR REPLACE INTO state(id,value,updated) VALUES(1,?,?)').bind(data.value,updated).run()
-      ctx.waitUntil(live.fetch('https://internal/change',{method:'POST'}))
-      return json({updated})
-    } catch { return json({ok:false},503) }
+    try { return await handle(req,env,ctx) }
+    catch (err) {
+      if (err instanceof Response) return err
+      return json({ok:false,error:'temporarily_unavailable'},503)
+    }
   }
 }
