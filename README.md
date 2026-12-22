@@ -2,7 +2,7 @@
 
 [服务状态](https://spinor001.github.io/spinor-lite/) · GitHub Pages + Cloudflare Workers + D1 + SQLite Durable Objects
 
-[个人空间](https://spinor-lite.spinor-46e.workers.dev/app/) · [公网健康检查](https://spinor-lite.spinor-46e.workers.dev/health)
+[个人空间](https://api.spinor4d.com/app/) · [公网健康检查](https://api.spinor4d.com/health)
 
 ## 注册登录
 
@@ -58,6 +58,6 @@ GitHub Pages 使用 main 分支 docs。Cloudflare 使用 npx wrangler login，�
 
 ## 外部 DNS 域名
 
-gateway 目录的 _worker.js 和 index.html 直接压缩于 zip 根目录，上传到独立 Cloudflare Pages 项目 spinor-lite-api。该项目只转发到固定的 Worker，关闭跨站重定向跟随。项目自定义域名为 api.spinor4d.com，外部 DNS 需要 CNAME 记录 api 指向 spinor-lite-api.pages.dev。自有部署需同步调整域名白名单和 Worker 地址。先验证 DNS、HTTPS、登录读写，再将状态页入口切换到该域名。
+gateway 目录的 _worker.js 和 index.html 直接压缩于 zip 根目录，上传到独立 Cloudflare Pages 项目 spinor-lite-api。该项目只转发到固定的 Worker，关闭跨站重定向跟随。项目自定义域名为 api.spinor4d.com，外部 DNS 需要 CNAME 记录 api 指向 spinor-lite-api.pages.dev。自有部署需同步调整域名白名单和 Worker 地址。公开入口使用该域名。Worker 的 workers.dev 地址仍兼容原有客户端。
 
 Pages 转发和 Worker 调用都会消耗免费额度。请关注账号共享用量。WebSocket 通知按尽力送达处理，不保证永不断线。
