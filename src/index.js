@@ -32,6 +32,9 @@ export default {
   async fetch(req,env,ctx) {
     const path = new URL(req.url).pathname
     try {
+      if (path === '/' && req.method === 'GET') {
+        return json({service:'spinor-lite',health:'/health',status:'https://spinor001.github.io/spinor-lite/'})
+      }
       if (path === '/health' && req.method === 'GET') {
         await env.DB.prepare('SELECT id FROM state LIMIT 1').first()
         return json({service:'spinor-lite',ok:true,db:true,time:new Date().toISOString()})

@@ -5,7 +5,10 @@ import WebSocket from 'ws'
 const base='http://127.0.0.1:8798'
 const headers={Authorization:'Bearer '+readFileSync('.dev.vars','utf8').trim().split('=')[1]}
 const call=(path,init)=>fetch(base+path,init)
+assert.equal((await (await call('/')).json()).health,'/health')
 assert.equal((await (await call('/health')).json()).db,true)
+assert.equal((await call('/state',{headers:{Authorization:'Bearer incorrect'}})).status,401)
+assert.equal((await call('/live',{headers})).status,426)
 assert.equal((await call('/state',{method:'PUT'})).status,401)
 assert.equal((await call('/live')).status,401)
 assert.equal((await call('/state',{method:'PUT',headers,body:'bad'})).status,400)
@@ -22,4 +25,4 @@ assert.equal(String((await change)[0]),'changed')
 assert.equal((await (await call('/state',{headers})).json()).value,value)
 ws.close()
 clearTimeout(timer)
-console.log('9 checks passed')
+console.log('12 checks passed')

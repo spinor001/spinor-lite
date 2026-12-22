@@ -3,11 +3,11 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Spinor Lite · 服务状态</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#0b151f;color:#eff6fc;font:16px/1.6 system-ui}main{width:min(680px,90%);margin:10vh auto}header{color:#75e5c3;font:bold 16px monospace;letter-spacing:3px}h1{font-size:clamp(30px,6vw,50px);margin:32px 0 8px}p,footer{color:#a6bbce}section{background:#122434;border:1px solid #294052;padding:6px 24px;border-radius:18px;margin:32px 0}div{display:flex;justify-content:space-between;padding:20px 0;gap:8px}div+div{border-top:1px solid #294052}b{color:#f8cc85}b.ok,a{color:#75e5c3}button{font:inherit;color:#102032;background:#75e5c3;border:0;padding:10px 20px;border-radius:10px;cursor:pointer}footer{margin-top:32px;font-size:14px}
+*{box-sizing:border-box}body{margin:0;background:#0b151f;color:#eff6fc;font:16px/1.6 system-ui}main{width:min(680px,90%);margin:10vh auto}header{color:#75e5c3;font:bold 16px monospace;letter-spacing:3px}h1{font-size:clamp(30px,6vw,50px);margin:32px 0 8px}p,footer{color:#a6bbce}section{background:#122434;border:1px solid #294052;padding:6px 24px;border-radius:18px;margin:32px 0}div{display:flex;justify-content:space-between;padding:20px 0;gap:8px}div+div{border-top:1px solid #294052}b{color:#f8cc85}b.ok,a{color:#75e5c3}button{font:inherit;color:#102032;background:#75e5c3;border:0;padding:10px 20px;border-radius:10px;cursor:pointer}footer{margin-top:32px;font-size:14px}#health{margin-right:12px}#stamp{white-space:nowrap}
 </style>
 <main><header>● SPINOR LITE</header><h1>服务状态</h1><p id="note" aria-live="polite">正在检查服务…</p>
 <section><div>GitHub Pages<b class="ok">页面已加载</b></div><div>Workers API<b id="worker">检查中</b></div><div>D1 数据库<b id="db">检查中</b></div></section>
-<button id="check">重新检查</button><footer><a href="https://github.com/spinor001/spinor-lite">GitHub 仓库</a> · <span id="stamp"></span></footer></main>
+<button id="check">重新检查</button><footer><a id="health" hidden>健康检查 JSON</a> <a href="https://github.com/spinor001/spinor-lite">GitHub 仓库</a> · <span id="stamp"></span></footer></main>
 <script>
 const el=id=>document.getElementById(id)
 async function check(){
@@ -22,7 +22,9 @@ async function check(){
  try{
   const {api}=await (await fetch('./config.json',{cache:'no-store'})).json()
   if(!api)return show('静态站点已发布，等待接入 Cloudflare。','未接入')
-  const r=await fetch(api+'/health',{signal:AbortSignal.timeout(7000),cache:'no-store'})
+  el('health').href=api+'/health'
+  el('health').hidden=false
+  const r=await fetch(el('health').href,{signal:AbortSignal.timeout(7000),cache:'no-store'})
   const result=await r.json()
   if(!r.ok||!result.ok||!result.db)throw Error()
   show('API 响应正常，数据库查询成功。','正常',true)
