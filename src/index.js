@@ -63,7 +63,7 @@ async function handle(req,env,ctx) {
   const url = new URL(req.url)
   const path = url.pathname
   const method = req.method
-  if (method === 'GET') {
+  if (method === 'GET' || method === 'HEAD') {
     if (path === '/') return json({service:'spinor-lite',app:'/app/',health:'/health',status:'https://spinor001.github.io/spinor-lite/'},200,statusHeaders)
     if (path === '/health') {
       await env.DB.prepare('SELECT id FROM accounts LIMIT 1').first()

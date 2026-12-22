@@ -5,6 +5,10 @@ import WebSocket from 'ws'
 const base='http://127.0.0.1:8798'
 const headers={Authorization:'Bearer '+readFileSync('.dev.vars','utf8').trim().split('=')[1]}
 const call=(path,init)=>fetch(base+path,init)
+for (const path of ['/','/app/','/health']) {
+  const res=await call(path,{method:'HEAD'})
+  assert.ok(res.status===200 && res.body===null,'HEAD '+path)
+}
 assert.equal((await (await call('/')).json()).health,'/health')
 assert.equal((await (await call('/health')).json()).db,true)
 assert.equal((await call('/state',{headers:{Authorization:'Bearer incorrect'}})).status,401)
@@ -25,4 +29,4 @@ assert.equal(String((await change)[0]),'changed')
 assert.equal((await (await call('/state',{headers})).json()).value,value)
 ws.close()
 clearTimeout(timer)
-console.log('12 checks passed')
+console.log('15 checks passed')
