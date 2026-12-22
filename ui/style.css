@@ -21,7 +21,7 @@ body {
   font: 16px/1.55 system-ui,sans-serif;
 }
 main { width: min(100%,460px); min-width: 0 }
-main.wide { width: min(100%,700px) }
+main.wide { width: min(100%,900px) }
 header,.row,.tabs,.brand { display: flex; align-items: center; gap: 10px }
 header,.row { justify-content: space-between; flex-wrap: wrap }
 header { margin: 0 2px 20px }
@@ -43,7 +43,7 @@ strong { color: #e4f4ff; overflow-wrap: anywhere }
 #notice:empty { display: none }
 .info { margin-top: 20px }
 .info,#notice.error { color: var(--warn); background: #3b3430 }
-button,input,textarea { font: inherit; color: inherit; border-radius: 10px; border: 1px solid var(--line) }
+button,input,textarea,select { font: inherit; color: inherit; border-radius: 10px; border: 1px solid var(--line) }
 button { cursor: pointer; min-height: 46px; background: #1b3448; padding: 8px 16px; font-weight: 600 }
 button:hover:enabled { filter: brightness(1.15) }
 button:disabled { cursor: default; opacity: .55 }
@@ -54,7 +54,7 @@ button.subtle { background: transparent; color: var(--muted); font-size: 14px; p
 .tabs button { flex: 1; border: 0; background: transparent; color: var(--muted); min-height: 40px }
 .tabs button[aria-pressed="true"] { background: #234057; color: var(--accent) }
 label { display: block; margin: 20px 0 7px; font-size: 15px; font-weight: 600 }
-input,textarea { display: block; width: 100%; background: var(--inset); padding: 12px 14px }
+input,textarea,select { display: block; width: 100%; background: var(--inset); padding: 12px 14px }
 input::placeholder,textarea::placeholder { color: #89a3b7; opacity: 1 }
 textarea { resize: vertical; min-height: 5em; line-height: 1.65 }
 #issued { font-family: ui-monospace,monospace; color: var(--accent); overflow-wrap: anywhere; user-select: all }
@@ -65,11 +65,11 @@ textarea { resize: vertical; min-height: 5em; line-height: 1.65 }
 #size.error { color: var(--warn) }
 .usage { padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--line) }
 .usage .details { margin-top: 15px }
-#meter { width: 100%; height: 8px; display: block; margin-top: 8px; appearance: none; background: var(--inset); border: 0; border-radius: 5px; overflow: hidden; --bar: var(--accent) }
-#meter.error { --bar: var(--warn) }
-#meter::-webkit-progress-bar { background: var(--inset) }
-#meter::-webkit-progress-value { background: var(--bar) }
-#meter::-moz-progress-bar { background: var(--bar) }
+progress { width: 100%; height: 8px; display: block; margin-top: 8px; appearance: none; background: var(--inset); border: 0; border-radius: 5px; overflow: hidden; --bar: var(--accent) }
+progress.error { --bar: var(--warn) }
+progress::-webkit-progress-bar { background: var(--inset) }
+progress::-webkit-progress-value { background: var(--bar) }
+progress::-moz-progress-bar { background: var(--bar) }
 #storage { margin-top: 4px }
 #storage:empty { display: none }
 .actions { margin-top: 24px }
@@ -81,4 +81,62 @@ textarea { resize: vertical; min-height: 5em; line-height: 1.65 }
   .brand { letter-spacing: 1px; font-size: 15px; gap: 6px }
   .details { font-size: 13px; gap: 3px }
   .actions button { padding: 10px 6px }
+}
+
+#notice,#failedNames,#opItem,#opMessage { overflow-wrap: anywhere }
+.space-title .hint { margin: 0; min-width: 0 }
+#quota { background: var(--inset); border-radius: 12px; padding: 14px 18px; margin-top: 16px; font-variant-numeric: tabular-nums }
+#quota .details { margin: 0 }
+#quota .hint { font-size: 13px; margin-top: 5px }
+#driveMeter,#driveMeter::-webkit-progress-bar { background: var(--line) }
+#dropZone { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; margin-top: 16px; padding: 20px; border-radius: 14px; border: 1px dashed #477774; background: #122d38 }
+#dropZone.hover { border-color: var(--accent); background: #154743 }
+.dropHint { display: flex; gap: 12px; align-items: center; color: var(--accent) }
+.dropHint p { margin: 1px 0 0; font-size: 13px }
+#failures,#opMessage { color: var(--warn); font-size: 14px; margin-top: 14px }
+#failures summary { cursor: pointer }
+#failedNames { max-height: 180px; overflow: auto; padding-left: 20px }
+.toolbar { margin-top: 20px; gap: 8px }
+.toolbar input { flex: 1; min-width: 100px; padding: 9px 12px }
+.toolbar select { width: auto; padding: 9px; font-size: 15px }
+.toolbar button { min-height: 44px }
+.directory { font-size: 14px; color: var(--muted); justify-content: start; gap: 8px; margin-top: 10px }
+#breadcrumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; overflow-x: auto }
+#breadcrumbs button { background: transparent; border: 0; padding: 4px; color: var(--accent); white-space: nowrap; max-width: 230px; overflow: hidden; text-overflow: ellipsis; flex: none; font-size: 14px }
+#breadcrumbs button[aria-current] { color: #e4f4ff }
+#fileList { list-style: none; margin: 4px 0 0; padding: 0 }
+#fileList li { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line) }
+.entry { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 }
+.entry svg { flex-shrink: 0; color: #9cbbe6 }
+.entry.folder svg { color: var(--accent) }
+.entry div { min-width: 0 }
+.entry strong,.entry button { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; text-align: left; white-space: pre-wrap; unicode-bidi: isolate }
+.entry button { background: transparent; border: none; color: var(--accent); min-height: 32px; padding: 0 }
+.entry .hint { font-size: 13px; margin: 2px 0 0; font-variant-numeric: tabular-nums }
+.fileActions { display: flex; flex-shrink: 0; gap: 2px }
+.fileActions button { padding: 6px 9px; border: 0; min-height: 40px; background: transparent; font-size: 14px; color: var(--muted) }
+.fileActions button:hover:enabled { background: #1b3448 }
+.fileActions .download { color: var(--accent) }
+.fileActions .remove { color: #ffb3a7 }
+#empty { text-align: center; padding: 24px 8px; border-top: 1px solid var(--line) }
+#operation { width: min(420px,94%); padding: 24px; background: #112434; color: #edf6ff; border: 1px solid var(--line); border-radius: 16px }
+#operation::backdrop { background: #030910c9 }
+#opTitle { font-size: 22px; margin: 0 }
+#opConfirm.danger { background: #ffafa2; color: #461c15 }
+@media (max-width: 680px) {
+  #dropZone { padding: 14px; justify-content: center }
+  #dropZone .row { width: 100%; gap: 8px }
+  #dropZone button { flex: 1; padding-inline: 4px; font-size: 15px }
+  #fileList li { display: block; padding-bottom: 7px }
+  .fileActions { margin-top: 5px; justify-content: flex-end; gap: 4px }
+  .fileActions button { padding: 7px 10px; min-height: 42px }
+  #quota { padding: 12px }
+  .toolbar input { flex-basis: 100% }
+  .toolbar select { flex: 1 }
+}
+@media (max-width: 390px) {
+  .fileActions { gap: 0 }
+  .fileActions button { padding: 5px 7px }
+  .entry { gap: 8px }
+  .dropHint { gap: 8px }
 }

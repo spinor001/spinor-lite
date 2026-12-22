@@ -1,4 +1,4 @@
-import { privateState } from './storage.js'
+import { privateStorage } from './storage.js'
 import { DurableObject } from 'cloudflare:workers'
 import { fail, identify, json, logout, readBody, signIn } from './auth.js'
 
@@ -6,9 +6,10 @@ import { fail, identify, json, logout, readBody, signIn } from './auth.js'
 // Recheck the room's active sessions before sending any private notification.
 export class Live extends DurableObject {
   async fetch(request) {
-    if (new URL(request.url).pathname === '/private-state') {
+    const path = new URL(request.url).pathname
+    if (path === '/private-state' || isDrive(path)) {
       try {
-        const response = await privateState(request,this.ctx.storage,this.env.DB)
+        const response = await privateStorage(request,this.ctx.storage,this.env.DB)
         if (request.method !== 'GET') this.ctx.waitUntil(this.notify(request.headers.get('X-Owner')))
         return response
       } catch (err) {
@@ -54,6 +55,10 @@ export class Live extends DurableObject {
   webSocketClose(ws) { ws.close(1000) }
 }
 
+function isDrive(path) {
+  return path==='/files' || path==='/folders' || /^\/files\/[a-f0-9-]{36}$/.test(path)
+}
+
 const allowedOrigins = new Set([
   'https://spinor-lite.spinor-46e.workers.dev',
   'https://spinor-lite-api.pages.dev',
@@ -86,7 +91,7 @@ async function handle(req,env,ctx) {
     if (path === '/app') return new Response(null,{status:302,headers:{Location:'/app/'}})
     if (assetPaths.has(path)) return asset(env,url)
   }
-  if (!['/auth/register','/auth/login','/auth/logout','/auth/me','/state','/live'].includes(path)) fail(404,'missing')
+  if (!isDrive(path) && !['/auth/register','/auth/login','/auth/logout','/auth/me','/state','/live'].includes(path)) fail(404,'missing')
   const origin = req.headers.get('Origin')
   if (origin && !allowedOrigins.has(origin) &&
       !(origin === url.origin && ['127.0.0.1','localhost'].includes(url.hostname))) fail(403,'origin')
@@ -103,6 +108,7 @@ async function handle(req,env,ctx) {
     if (method !== 'GET') fail(405,'method')
     return json({username:user.username,expires:user.expires})
   }
+  if (isDrive(path) && user.admin) fail(403,'user_required')
   const room = env.LIVE.getByName(user.room)
   if (path === '/auth/logout') {
     const response = await logout(env,user)
@@ -119,15 +125,24 @@ async function handle(req,env,ctx) {
     return room.fetch('https://internal/live',{headers})
   }
   if (!user.admin) {
-    if (!['GET','PUT','DELETE'].includes(method)) fail(405,'method')
-    if (method === 'PUT' && !isJSON) fail(415,'json_required')
+    const methods=path==='/state' ? ['GET','PUT','DELETE'] : path==='/files' ? ['GET','POST'] :
+      path==='/folders' ? ['POST'] : ['GET','PATCH','DELETE']
+    if (!methods.includes(method)) fail(405,'method')
+    const upload=method==='POST' && path==='/files'
+    const body=['POST','PUT','PATCH'].includes(method)
+    if (upload && req.headers.get('Content-Type')?.split(';')[0].toLowerCase()!=='application/octet-stream')
+      fail(415,'binary_required')
+    if (body && !upload && !isJSON) fail(415,'json_required')
     if (method !== 'GET' && !(await env.WRITE_LIMIT.limit({key:user.id})).success) fail(429,'rate_limit')
     // Keep large request bodies streaming through the Worker. Parse and
     // compress inside the account's shard, not in the front-end Worker.
-    return room.fetch('https://internal/private-state',{
-      method, headers:{'X-Owner':user.id},
-      body:method === 'PUT' ? req.body : undefined
-    })
+    const headers=new Headers({'X-Owner':user.id})
+    if (upload) {
+      if (Number(req.headers.get('Content-Length'))>1048576) fail(413,'too_large')
+      for (const key of ['X-File-Name','X-Parent-Id']) if (req.headers.has(key)) headers.set(key,req.headers.get(key))
+    }
+    return room.fetch('https://internal'+(path==='/state'?'/private-state':path),
+      {method,headers,body:body?req.body:undefined})
   }
   if (method === 'GET') return json(await env.DB.prepare('SELECT value,updated FROM state WHERE id=1').first())
   if (method !== 'PUT') fail(405,'method')

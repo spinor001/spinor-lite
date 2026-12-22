@@ -57,9 +57,62 @@
         <button type="button" id="copy">复制密码</button>
         <button type="button" class="primary" id="continue">已保存，进入个人空间</button>
       </section>
-      <section id="editor" hidden>
-        <h1>私人文本</h1>
-        <p class="hint">当前账号 <strong id="owner"></strong></p>
+      <section id="space" hidden>
+        <div class="row space-title">
+          <h1>个人空间</h1>
+          <p class="hint">当前账号 <strong id="owner"></strong></p>
+        </div>
+        <nav class="tabs" aria-label="个人空间">
+          <button id="driveTab" type="button" aria-pressed="true">我的网盘</button>
+          <button id="noteTab" type="button" aria-pressed="false">私人文本<span id="draft" hidden> · 未保存</span></button>
+        </nav>
+        <div id="quota" hidden>
+          <div class="row details">
+            <strong id="used"></strong>
+            <span id="itemCount"></span>
+          </div>
+          <progress id="driveMeter" value="0" max="131072" aria-label="已保存内容占当前容量的比例"></progress>
+          <p class="hint" id="breakdown"></p>
+          <p class="hint" id="compressed"></p>
+        </div>
+      </section>
+      <section id="drive" hidden aria-label="我的网盘">
+        <div id="dropZone">
+          <div class="dropHint">
+            <svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 24H8a6 6 0 0 1-1-12 9 9 0 0 1 18 0 6 6 0 0 1-1 12h-2M16 28V13m-5 5 5-5 5 5"/>
+            </svg>
+            <div><strong>拖放文件到这里</strong><p class="hint">可多选，上传至当前文件夹</p></div>
+          </div>
+          <input type="file" id="filePicker" aria-label="选择文件" multiple hidden>
+          <div class="row">
+            <button type="button" class="primary" id="upload">上传文件</button>
+            <button type="button" id="newFolder">新建文件夹</button>
+          </div>
+        </div>
+        <details id="failures" hidden>
+          <summary id="failedCount"></summary>
+          <ul id="failedNames"></ul>
+        </details>
+        <div class="row toolbar">
+          <input type="search" id="search" aria-label="搜索当前文件夹" placeholder="搜索当前文件夹" autocomplete="off">
+          <select id="sort" aria-label="排列顺序">
+            <option value="name">名称排序</option>
+            <option value="new">最近修改</option>
+            <option value="big">从大到小</option>
+            <option value="small">从小到大</option>
+          </select>
+          <button type="button" class="subtle" id="refreshFiles">刷新</button>
+        </div>
+        <div class="row directory">
+          <button type="button" id="backFolder" class="subtle" hidden>上一级</button>
+          <nav id="breadcrumbs" aria-label="当前路径"></nav>
+          <span id="matchCount"></span>
+        </div>
+        <ul id="fileList" aria-label="文件列表"></ul>
+        <p id="empty" class="hint"></p>
+      </section>
+      <section id="editor" hidden aria-label="私人文本">
         <textarea id="note" rows="9" aria-label="私人文本" aria-describedby="size quotaHint"
           placeholder="在这里输入文本，保存后可在其他设备登录读取。" autocomplete="off" spellcheck="false"></textarea>
         <div class="usage">
@@ -68,7 +121,7 @@
             <span>上限 1 MiB</span>
           </div>
           <progress id="meter" max="131072" value="0" aria-label="原文用量占当前容量的比例"></progress>
-          <p class="hint" id="quotaHint">按 UTF-8 原文计量，每 128 KiB 自动扩缩容量。</p>
+          <p class="hint" id="quotaHint">文件和私人文本共享 1 MiB 上限。文本按 UTF-8 原文计量。</p>
         </div>
         <p id="modified" class="hint"></p>
         <p id="storage" class="hint"></p>
@@ -79,5 +132,24 @@
       </section>
     </div>
   </main>
+  <dialog id="operation" aria-labelledby="opTitle">
+    <form id="opForm" method="dialog">
+      <h2 id="opTitle"></h2>
+      <p id="opItem" class="hint"></p>
+      <div id="naming">
+        <label for="opName">名称</label>
+        <input id="opName" autocomplete="off" required maxlength="255" placeholder="最多 255 个 UTF-8 字节">
+      </div>
+      <div id="moving">
+        <label for="targetFolder">移至</label>
+        <select id="targetFolder"></select>
+      </div>
+      <p id="opMessage" role="alert"></p>
+      <div class="row actions">
+        <button type="button" id="opCancel">取消</button>
+        <button type="submit" class="primary" id="opConfirm">确定</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

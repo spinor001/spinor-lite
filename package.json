@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "test": "node test.mjs && node test-users.mjs",
+    "test": "node test.mjs && node test-users.mjs && node test-files.mjs",
     "dev": "wrangler dev --local --port 8798"
   },
   "keywords": [],
