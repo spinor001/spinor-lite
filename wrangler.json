@@ -1,0 +1,8 @@
+{
+  "name":"spinor-lite",
+  "main":"src/index.js",
+  "compatibility_date":"2026-01-01",
+  "d1_databases":[{"binding":"DB","database_name":"spinor-lite-db","database_id":"00000000-0000-0000-0000-000000000000"}],
+  "durable_objects":{"bindings":[{"name":"LIVE","class_name":"Live"}]},
+  "migrations":[{"tag":"v1","new_sqlite_classes":["Live"]}]
+}
