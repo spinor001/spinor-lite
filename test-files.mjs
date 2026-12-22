@@ -42,7 +42,12 @@ async function register(suffix) {
 const list = u=>json(u,'GET','/files',200)
 const path = id=>'/files/'+encodeURIComponent(id)
 const patch = (u,id,body,status=200)=>json(u,'PATCH',path(id),status,body)
-const remove = (u,id,status=200)=>json(u,'DELETE',path(id),status)
+async function remove(u,id,status=200) {
+  const result=await json(u,'DELETE',path(id),status)
+  if (status!==200) return result
+  check(result.trash.some(item=>item.id===id),'Expected trash entry')
+  return json(u,'DELETE','/trash/'+id,200)
+}
 const folder = (u,name,parent=null)=>json(u,'POST','/folders',201,{name,parent})
 function upload(u,name,body,status=201,parent=null) {
   const headers = {'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(name)}
@@ -148,6 +153,7 @@ async function cleanup(user) {
     await remove(user,items[index].id)
     items.splice(index,1)
   }
+  if ((await list(user)).trash.length) await json(user,'DELETE','/trash',200)
   if (await json(user,'GET','/state',200)) await json(user,'DELETE','/state',200)
   quota(await list(user),0)
   await json(user,'POST','/auth/logout',200,{})

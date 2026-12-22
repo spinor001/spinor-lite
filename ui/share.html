@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>接收加密文件 · Spinor Lite</title>
+  <link rel="stylesheet" href="/app/style.css">
+  <script defer src="/app/vault.js"></script>
+  <script defer src="/app/receive.js"></script>
+</head>
+<body>
+  <main>
+    <header><div class="brand">SPINOR LITE</div></header>
+    <section class="panel">
+      <h1>接收加密文件</h1>
+      <p class="hint">文件在此浏览器中解密，无需登录。请只打开来自可信来源的文件。</p>
+      <form id="receive">
+        <div id="unlockFields" hidden>
+          <label for="pass">分享密码</label>
+          <input id="pass" type="password" minlength="8" maxlength="256" autocomplete="off" placeholder="向分享者索取密码">
+        </div>
+        <p role="status" id="notice"></p>
+        <button class="primary" id="submit" disabled>解密并下载</button>
+      </form>
+      <noscript>请启用 JavaScript 后使用此链接。</noscript>
+    </section>
+  </main>
+</body></html>

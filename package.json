@@ -4,7 +4,8 @@
   "description": "",
   "scripts": {
     "test": "node test.mjs && node test-users.mjs && node test-files.mjs",
-    "dev": "wrangler dev --local --port 8798"
+    "dev": "wrangler dev --local --port 8798",
+    "test:secure": "node test-retention.mjs && node test-secure.mjs"
   },
   "keywords": [],
   "author": "",
@@ -12,5 +13,6 @@
     "wrangler": "4.175.0",
     "ws": "8.23.4"
   },
-  "private": true
+  "private": true,
+  "type": "module"
 }

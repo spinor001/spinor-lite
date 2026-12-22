@@ -21,6 +21,17 @@ let directory = null
 const dialog = el('operation')
 const fileList = el('fileList')
 let operation = null
+let trash = []
+let vaultID = null
+let unlocked = null
+let pendingUnlock = null
+let shareItem = null
+const keyDialog = el('vaultDialog')
+const shareDialog = el('shareDialog')
+const trashList = el('trashList')
+const assertCurrent = version => {
+  if (revision !== version || !user) throw new Error('session changed')
+}
 
 function message(text = '', error = false) {
   el('notice').textContent = text
@@ -60,22 +71,26 @@ function describeStorage(info) {
   const {storedBytes, encoding} = info
   const format = encoding === 'gzip' ? 'gzip 压缩后 ' : '原样存储 '
   return '上次保存的文本负载 · ' + format + number.format(storedBytes) +
-    ' 字节，节省 ' + saving(info) + '（不含数据库开销）'
+    ' 字节，节省 ' + saving(info) + '（不含加密元数据和数据库开销）'
 }
 
 function controls() {
   document.querySelectorAll('button').forEach(button => { button.disabled = busy })
   for (const id of ['filePicker','search','sort','opName','targetFolder']) el(id).disabled = busy
+  for (const id of ['keySaved','recoveryKey','shareDuration','shareMinutes','sharePassword']) el(id).disabled = busy
+  el('emptyTrash').disabled = busy || !trash.length
+  el('unlock').disabled = busy || (!el('keySetup').hidden && !el('keySaved').checked)
   el('opName').required = !el('naming').hidden
   el('username').readOnly = el('password').readOnly = busy
   note.readOnly = busy || !loaded
   measure()
 }
 function show(view) {
-  const signedIn = view === 'editor' || view === 'drive'
-  for (const id of ['auth', 'backup', 'editor', 'drive', 'retry']) el(id).hidden = id !== view
+  const signedIn = view === 'editor' || view === 'drive' || view === 'trash'
+  for (const id of ['auth', 'backup', 'editor', 'drive', 'trash', 'retry']) el(id).hidden = id !== view
   el('logout').hidden = el('space').hidden = !signedIn
   el('driveTab').setAttribute('aria-pressed', String(view === 'drive'))
+  el('trashTab').setAttribute('aria-pressed', String(view === 'trash'))
   el('noteTab').setAttribute('aria-pressed', String(view === 'editor'))
   document.querySelector('main').classList.toggle('wide', signedIn)
   message()
@@ -133,7 +148,14 @@ function failure(error) {
   const codes = {
     name_taken: '当前目录已有同名项目，请更换名称。',
     folder_not_empty: '只能删除空文件夹，请先移走其中的内容。',
-    item_limit: '已达到项目数量上限，请清理文件或文件夹。',
+    item_limit: '已达到项目数量上限，请检查回收站和文件列表。',
+    vault_mismatch: '密钥不匹配，请刷新页面并输入正确的恢复密钥。',
+    encryption_required: '必须加密上传，请刷新页面并使用正确的恢复密钥。',
+    crypto_unavailable: '浏览器暂时无法加密，请使用支持 WebCrypto 的浏览器并刷新。',
+    invalid_key: '恢复密钥不正确，请检查后再试。',
+    cannot_decrypt: '无法解密，请检查恢复密钥和文件完整性。',
+    cannot_encrypt: '本机加密失败，文件未上传。',
+    share_failed: '无法生成分享，请检查恢复密钥和密码。',
     invalid_name: '名称无效，请勿使用斜杠、控制字符或超长名称。',
     invalid_parent: '目标文件夹无效，请刷新后重试。'
   }
@@ -164,8 +186,9 @@ async function run(action) {
       reset()
       if (error.path !== '/auth/me') message('账号已切换或登录已过期，请重新登录。', true)
     } else {
-      if (dialog.open) {
-        el('opMessage').textContent = failure(error)
+      const feedback = keyDialog.open ? 'keyMessage' : shareDialog.open ? 'shareMessage' : dialog.open ? 'opMessage' : null
+      if (feedback) {
+        el(feedback).textContent = failure(error)
         message()
       } else message(failure(error), true)
     }
@@ -287,7 +310,7 @@ if (tabs) tabs.onmessage = () => {
   message('其他标签页已更改登录状态，请刷新页面。', true)
 }
 window.addEventListener('beforeunload', event => {
-  if (dirty() || el('issued').value) {
+  if (dirty() || el('issued').value || el('newKey').value || el('shareLink').value) {
     event.preventDefault()
     event.returnValue = true
   }
@@ -341,6 +364,13 @@ function clearDrive() {
   if (dialog.open) dialog.close()
   operation = directory = usage = null
   items = []
+  trash = []
+  unlocked = vaultID = null
+  closeKey()
+  closeSharing()
+  trashList.replaceChildren()
+  el('trashCount').textContent = el('vaultState').textContent = ''
+  el('vaultAction').hidden = true
   fileList.replaceChildren()
   el('targetFolder').replaceChildren()
   el('breadcrumbs').replaceChildren()
@@ -356,15 +386,20 @@ function renderQuota(next) {
   usage = next
   el('quota').hidden = false
   el('used').textContent = '已用 ' + number.format(next.bytes) + ' 字节 / ' + (next.capacity === limit ? '1 MiB' : next.capacity/1024 + ' KiB')
-  el('itemCount').textContent = '网盘项目 ' + items.length + ' / ' + next.maxItems
+  el('itemCount').textContent = '网盘项目 ' + (items.length + trash.length) + ' / ' + next.maxItems + '，含回收站 ' + trash.length + ' 项'
   el('driveMeter').max = next.capacity
   el('driveMeter').value = next.bytes
-  el('breakdown').textContent = '文件 ' + number.format(next.fileBytes) + ' 字节 · 文本 ' + number.format(next.noteBytes) +
+  const deleted = trash.reduce((sum, item)=>sum+item.bytes,0)
+  el('breakdown').textContent = '文件 ' + number.format(next.fileBytes) + ' 字节（含回收站 ' + number.format(deleted) + ' 字节）· 文本 ' + number.format(next.noteBytes) +
     ' 字节 · 按原始大小每 128 KiB 自动扩缩，上限 1 MiB'
-  el('compressed').textContent = '存储负载 ' + number.format(next.storedBytes) + ' 字节，节省 ' + saving(next) + '（不含数据库开销）'
+  el('compressed').textContent = '存储负载 ' + number.format(next.storedBytes) + ' 字节，节省 ' + saving(next) + '（不含加密元数据和数据库开销）'
 }
 function applyListing(result) {
   items = result.items
+  trash = result.trash ?? []
+  vaultID = result.vault ?? null
+  if (unlocked && unlocked.id !== vaultID) unlocked = null
+  describeVault()
   if (directory && !items.some(x=>x.id===directory && folder(x))) directory = null
   renderQuota(result.usage)
 }
@@ -406,15 +441,28 @@ function row(item) {
   const size = folder(item) ? items.filter(x=>x.parent===item.id).length + ' 项' :
     number.format(item.bytes) + ' 字节' + (item.encoding==='gzip' ? ' · gzip 后 ' + number.format(item.storedBytes) + ' 字节' : '')
   meta.append(title,node('p',size + ' · ' + date.format(item.updated),'hint'))
+  if (!folder(item)) {
+    meta.append(node('p',item.seal ? '端到端加密' : '旧版明文文件，重新上传后可分享',item.seal ? 'hint shared' : 'hint legacy'))
+    if (item.share) {
+      const expired = item.share.expires <= Date.now()
+      const status = item.share.protected ? '密码分享' : '链接分享'
+      meta.append(node('p',expired ? '分享已过期' : status + ' · ' + date.format(item.share.expires) + ' 到期','hint'))
+    }
+  }
   entry.append(icon(folder(item)),meta)
   const actions = node('div',undefined,'fileActions')
-  if (!folder(item)) actions.append(button('下载',()=>run(()=>download(item)),'download'))
+  if (!folder(item)) {
+    actions.append(button('下载',()=>item.seal ? withKey(()=>download(item)) : run(()=>download(item)),'download'))
+    if (item.seal) actions.append(button('分享',()=>withKey(()=>openSharing(item)),'download'))
+    if (item.share && item.share.expires > Date.now()) actions.append(button('取消分享',()=>edit('revoke',item)))
+  }
   actions.append(button('重命名',()=>edit('rename',item)), button('移动',()=>edit('move',item)),
     button('删除',()=>edit('delete',item),'remove'))
   line.append(entry,actions)
   return line
 }
 function renderFiles() {
+  renderTrash()
   renderPath()
   const query = el('search').value.trim().toLowerCase()
   const sort = el('sort').value
@@ -436,7 +484,14 @@ async function refreshDrive() {
 }
 async function download(item) {
   message('正在下载…')
-  const content = await request(urlFor(item))
+  const version = revision
+  let content = await request(urlFor(item))
+  if (item.seal) {
+    message('正在本机解密…')
+    try { content = await window.Vault.decrypt(content,item.seal,unlocked.key) }
+    catch { throw {code:'cannot_decrypt'} }
+    assertCurrent(version)
+  }
   const url = URL.createObjectURL(new Blob([content],{type:'application/octet-stream'}))
   const anchor = node('a')
   anchor.download = item.name
@@ -455,15 +510,30 @@ function edit(type,item) {
   message()
   const isDelete = type === 'delete'
   operation = {type,item}
-  el('opTitle').textContent = {create:'新建文件夹',rename:'重命名',move:'移动到文件夹',delete:'确认删除'}[type]
-  el('opItem').textContent = item?.name ?? ''
-  el('naming').hidden = isDelete || type==='move'
+  const titles = {
+    create:'新建文件夹',rename:'重命名',move:'移动到文件夹',delete:'移入回收站',
+    restore:'恢复项目',purge:'永久删除',empty:'清空回收站',revoke:'取消分享'
+  }
+  const warnings = {
+    delete:'移入回收站后保留约 30 天，仍占用空间，现有分享链接将立即失效。',
+    purge:'永久删除后无法恢复。',
+    empty:'回收站中的全部项目都会被永久删除，无法恢复。',
+    revoke:'现有链接将立即失效，已下载的副本无法收回。'
+  }
+  const dangerous = !!warnings[type]
+  el('opTitle').textContent = titles[type]
+  el('opItem').textContent = item?.name ?? (type==='empty' ? '当前共 ' + trash.length + ' 项' : '')
+  el('naming').hidden = !['create','rename','restore'].includes(type)
   el('moving').hidden = type!=='move'
   el('opName').required = !el('naming').hidden
-  el('opName').value = type==='rename' ? item.name : ''
-  el('opConfirm').textContent = isDelete ? '确认删除' : '确定'
-  el('opConfirm').classList.toggle('danger',isDelete)
-  el('opMessage').textContent = isDelete ? '删除后无法恢复。' : ''
+  el('opName').value = type==='rename' || type==='restore' ? item.name : ''
+  el('opConfirm').textContent = dangerous ? titles[type] : '确定'
+  el('opConfirm').classList.toggle('danger',dangerous)
+  el('opMessage').textContent = warnings[type] || ''
+  if (type==='restore') {
+    const found = items.find(x=>x.id===item.parent && folder(x))
+    el('opMessage').textContent = '恢复到' + (found ? '「'+found.name+'」' : '根目录') + '，可改名避免重复。'
+  }
   if (type==='move') {
     const choices = items.filter(folder).map(x=>pathTo(x.id)).filter(path=>!path.some(x=>x.id===item.id))
       .map(path=>({id:path.at(-1).id, name:'全部文件 / '+path.map(x=>x.name).join(' / ')}))
@@ -493,18 +563,28 @@ el('opForm').onsubmit = event => {
   const parent = el('targetFolder').value || null
   run(async()=>{
     el('opMessage').textContent = '正在处理…'
-    const result = type==='create' ? await request('/folders','POST',{name,parent:directory}) :
-      type==='delete' ? await request(urlFor(item),'DELETE') :
-        await request(urlFor(item),'PATCH',type==='rename' ? {name} : {parent})
+    const trashUrl = item && '/trash/' + encodeURIComponent(item.id)
+    const execute = {
+      create:()=>request('/folders','POST',{name,parent:directory}),
+      delete:()=>request(urlFor(item),'DELETE'),
+      restore:()=>request(trashUrl+'/restore','POST',name===item.name ? {} : {name}),
+      purge:()=>request(trashUrl,'DELETE'),
+      empty:()=>request('/trash','DELETE'),
+      revoke:()=>request(urlFor(item)+'/share','DELETE'),
+      rename:()=>request(urlFor(item),'PATCH',{name}),
+      move:()=>request(urlFor(item),'PATCH',{parent})
+    }
+    const result = await execute[type]()
     dialog.close()
     el('search').value = ''
     applyListing(result)
     renderFiles()
-    message({create:'已新建文件夹。',rename:'已重命名。',move:'已移动。',delete:'已删除。'}[type])
+    message({create:'已新建文件夹。',rename:'已重命名。',move:'已移动。',delete:'已移入回收站。',
+      restore:'已恢复。',purge:'已永久删除。',empty:'回收站已清空。',revoke:'分享已取消。'}[type])
   })
 }
 dialog.oncancel = event => { if (busy) event.preventDefault() }
-dialog.onclose = () => { operation = null }
+dialog.onclose = () => { if (!dialog.open) operation = null }
 el('opCancel').onclick = () => dialog.close()
 el('newFolder').onclick = () => edit('create')
 el('backFolder').onclick = () => navigate(items.find(x=>x.id===directory)?.parent ?? null)
@@ -523,7 +603,7 @@ el('noteTab').onclick = () => {
 function upload(files) {
   if (busy || !user || el('drive').hidden || !files.length) return
   const version = revision
-  run(async()=>{
+  withKey(async()=>{
     clearReport()
     el('search').value = ''
     let count = 0
@@ -535,14 +615,20 @@ function upload(files) {
         continue
       }
       try {
-        const headers = {'X-File-Name':encodeURIComponent(file.name)}
+        let encrypted
+        try { encrypted = await window.Vault.encrypt(file,unlocked.key) }
+        catch { throw {code:'cannot_encrypt'} }
+        assertCurrent(version)
+        if (!encrypted?.seal || !(encrypted.blob instanceof Blob)) throw {code:'cannot_encrypt'}
+        const headers = {'X-File-Name':encodeURIComponent(file.name),'X-File-Seal':encrypted.seal,
+          'X-Vault-ID':unlocked.id,'X-Original-Size':String(file.size)}
         if (directory) headers['X-Parent-Id'] = directory
-        applyListing(await request('/files','POST',file,headers))
+        applyListing(await request('/files','POST',encrypted.blob,headers))
         count++
       } catch (error) {
         if (revision !== version || error.status === 401 || error.status === 403) throw error
         errors.push(file.name + '：' + failure(error))
-        if (![400,409,413].includes(error.status) || error.code==='item_limit') break
+        if (![400,409,413].includes(error.status) || ['item_limit','vault_mismatch','encryption_required'].includes(error.code)) break
       }
     }
     if (errors.length) {
@@ -554,7 +640,7 @@ function upload(files) {
     const skipped = files.length-count-errors.length
     renderFiles()
     message('已上传 ' + count + ' / ' + files.length + ' 个文件。' + (skipped ? '另有 '+skipped+' 项未尝试。' : ''),errors.length>0)
-  })
+  }, true)
 }
 el('upload').onclick = () => el('filePicker').click()
 el('filePicker').onchange = event => {
@@ -583,4 +669,189 @@ drop.ondrop = event => {
 for (const name of ['dragover','drop']) window.addEventListener(name,event=>{
   if (event.dataTransfer?.types.includes('Files')) event.preventDefault()
 })
+
+function renderTrash() {
+  const size = trash.reduce((sum,item)=>sum + item.bytes,0)
+  el('trashCount').textContent = '共 ' + trash.length + ' 项 · ' + number.format(size) + ' 字节'
+  el('trashEmpty').hidden = !!trash.length
+  el('emptyTrash').disabled = busy || !trash.length
+  const removed = [...trash].sort((a,b)=>b.deletedAt-a.deletedAt)
+  trashList.replaceChildren(...removed.map(item=>{
+    const line = node('li')
+    const entry = node('div',undefined,folder(item) ? 'entry folder' : 'entry')
+    const meta = node('div')
+    const description = folder(item) ? '文件夹' : number.format(item.bytes)+' 字节'+(item.seal ? ' · 已加密' : '')
+    meta.append(node('strong',item.name),node('p',description+' · '+date.format(item.deletedAt)+' 删除','hint'),
+      node('p',date.format(item.purgeAt)+' 永久清除','hint legacy'))
+    entry.append(icon(folder(item)),meta)
+    const actions = node('div',undefined,'fileActions')
+    actions.append(button('恢复',()=>edit('restore',item),'download'),button('永久删除',()=>edit('purge',item),'remove'))
+    line.append(entry,actions)
+    return line
+  }))
+}
+el('trashTab').onclick = () => {
+  show('trash')
+  run(refreshDrive)
+}
+el('refreshTrash').onclick = () => run(refreshDrive)
+el('emptyTrash').onclick = () => edit('empty')
+
+// Only a fingerprint goes to the service. The key is discarded on lock or session change.
+function describeVault() {
+  el('vaultState').textContent = unlocked ? '本页已解锁' : vaultID ? '加密文件已锁定' : '文件内容端到端加密'
+  el('vaultAction').hidden = !vaultID && !unlocked
+  el('vaultAction').textContent = unlocked ? '锁定' : '解锁'
+}
+function closeKey() {
+  if (keyDialog.open) keyDialog.close()
+  pendingUnlock = null
+  el('keyMessage').textContent = el('newKey').value = el('recoveryKey').value = ''
+  el('keySaved').checked = false
+}
+function withKey(action,allowCreate=false) {
+  if (busy || !user || keyDialog.open || shareDialog.open) return
+  if (!window.Vault) return message(failure({code:'crypto_unavailable'}),true)
+  if (!usage || (!vaultID && !allowCreate && !unlocked)) return message('请先刷新网盘，确认加密设置后重试。',true)
+  if (unlocked) return run(action)
+  message()
+  const setup = !vaultID
+  pendingUnlock = {action,setup,version:revision}
+  el('keyEntry').hidden = setup
+  el('keySetup').hidden = !setup
+  el('keySaved').required = setup
+  el('recoveryKey').required = !setup
+  el('keySaved').checked = false
+  el('recoveryKey').value = ''
+  try { el('newKey').value = setup ? window.Vault.createKey() : '' }
+  catch {
+    closeKey()
+    return message(failure({code:'crypto_unavailable'}),true)
+  }
+  el('vaultTitle').textContent = setup ? '保存独立恢复密钥' : '解锁加密文件'
+  el('unlock').textContent = setup ? '继续上传' : '解锁'
+  el('unlock').disabled = setup
+  keyDialog.showModal()
+  if (!setup) el('recoveryKey').focus()
+}
+el('vaultAction').onclick = () => {
+  if (unlocked) {
+    unlocked = null
+    describeVault()
+    message('当前页面已锁定，密钥已从页面移除。')
+  } else withKey(()=>message('已在当前页面解锁。'))
+}
+keyDialog.oncancel = event => {
+  event.preventDefault()
+  if (!busy) closeKey()
+}
+el('cancelKey').onclick = closeKey
+el('keySaved').onchange = () => { el('unlock').disabled = !el('keySaved').checked }
+el('vaultForm').onsubmit = event => {
+  event.preventDefault()
+  if (!pendingUnlock || busy) return
+  const {action,setup,version} = pendingUnlock
+  if (version !== revision || (setup && !el('keySaved').checked)) return
+  run(async()=>{
+    const key = setup ? el('newKey').value : el('recoveryKey').value.trim()
+    let id
+    try { id = await window.Vault.fingerprint(key) }
+    catch { throw {code:'invalid_key'} }
+    assertCurrent(version)
+    if (!id || (vaultID && vaultID !== id)) throw {code:'invalid_key'}
+    unlocked = {key,id}
+    closeKey()
+    describeVault()
+    await action()
+  })
+}
+async function copyField(id, feedback) {
+  const version = revision
+  const field = el(id)
+  const value = field.value
+  if (!value) return
+  let copied = false
+  try {
+    await navigator.clipboard.writeText(value)
+    copied = true
+  } catch {}
+  if (version !== revision || field.value !== value) return
+  if (!copied) {
+    field.focus()
+    field.select()
+  }
+  el(feedback).textContent = copied ? '已复制，请妥善保管。' : '请手动复制已选中的内容。'
+}
+el('copyKey').onclick = () => copyField('newKey','keyMessage')
+
+function closeSharing() {
+  if (shareDialog.open) shareDialog.close()
+  shareItem = null
+  el('sharePassword').value = el('shareLink').value = ''
+  el('shareItem').textContent = el('shareExpiry').textContent = el('shareMessage').textContent = ''
+}
+function openSharing(item) {
+  shareItem = item
+  message()
+  el('shareItem').textContent = item.name
+  el('shareTitle').textContent = '分享文件'
+  el('replaceHint').hidden = !item.share || item.share.expires <= Date.now()
+  el('createShare').textContent = el('replaceHint').hidden ? '生成链接' : '替换旧链接'
+  el('shareForm').hidden = false
+  el('shareResult').hidden = true
+  el('shareDuration').value = '86400'
+  el('shareMinutes').value = ''
+  el('shareDuration').onchange()
+  shareDialog.showModal()
+}
+el('shareDuration').onchange = () => {
+  const custom = el('shareDuration').value === 'custom'
+  el('customTime').hidden = !custom
+  el('shareMinutes').required = custom
+  if (!custom) el('shareMinutes').value = ''
+}
+shareDialog.oncancel = event => {
+  event.preventDefault()
+  if (!busy) closeSharing()
+}
+el('cancelShare').onclick = el('closeShare').onclick = closeSharing
+el('copyShare').onclick = () => copyField('shareLink','shareMessage')
+el('shareForm').onsubmit = event => {
+  event.preventDefault()
+  if (busy || !shareItem || !unlocked || el('shareForm').hidden) return
+  const item = shareItem
+  const version = revision
+  const password = el('sharePassword').value
+  const length = Array.from(password).length
+  const duration = el('shareDuration').value
+  const seconds = duration==='custom' ? Number(el('shareMinutes').value)*60 : Number(duration)
+  if (!Number.isInteger(seconds) || seconds < 60 || seconds > 2592000) {
+    el('shareMessage').textContent = '请设置 1 分钟至 30 天的有效期。'
+    return
+  }
+  if (length && (length < 8 || length > 128 || password === unlocked.key)) {
+    el('shareMessage').textContent = '请使用 8–128 个字符的独立密码，不能使用恢复密钥。'
+    return
+  }
+  run(async()=>{
+    el('shareMessage').textContent = '正在本机准备加密分享…'
+    let packet
+    try { packet = await window.Vault.share(item.seal,unlocked.key,password) }
+    catch { throw {code:'share_failed'} }
+    assertCurrent(version)
+    const result = await request(urlFor(item)+'/share','POST',{...packet.body,seconds})
+    el('shareLink').value = packet.link(result.locator)
+    el('sharePassword').value = ''
+    el('shareMessage').textContent = ''
+    el('shareTitle').textContent = '分享链接已生成'
+    el('shareForm').hidden = true
+    el('shareResult').hidden = false
+    el('shareExpiry').textContent = new Date(result.expires).toLocaleString('zh-CN') + ' 到期 · ' +
+      (password ? '需要分享密码' : '获得完整链接即可下载')
+    item.share = {expires:result.expires,protected:!!password}
+    renderFiles()
+    message()
+  })
+}
+
 start()

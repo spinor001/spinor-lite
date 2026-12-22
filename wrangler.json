@@ -55,6 +55,14 @@
         "limit": 30,
         "period": 60
       }
+    },
+    {
+      "name": "SHARE_LIMIT",
+      "namespace_id": "710434",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
     }
   ]
 }

@@ -57,7 +57,7 @@ label { display: block; margin: 20px 0 7px; font-size: 15px; font-weight: 600 }
 input,textarea,select { display: block; width: 100%; background: var(--inset); padding: 12px 14px }
 input::placeholder,textarea::placeholder { color: #89a3b7; opacity: 1 }
 textarea { resize: vertical; min-height: 5em; line-height: 1.65 }
-#issued { font-family: ui-monospace,monospace; color: var(--accent); overflow-wrap: anywhere; user-select: all }
+#issued,#newKey,#shareLink { font-family: ui-monospace,monospace; color: var(--accent); overflow-wrap: anywhere; user-select: all }
 #submit,#continue,#copy { width: 100%; margin-top: 24px }
 #copy { margin-top: 10px }
 #note { margin-top: 24px }
@@ -104,8 +104,8 @@ progress::-moz-progress-bar { background: var(--bar) }
 #breadcrumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; overflow-x: auto }
 #breadcrumbs button { background: transparent; border: 0; padding: 4px; color: var(--accent); white-space: nowrap; max-width: 230px; overflow: hidden; text-overflow: ellipsis; flex: none; font-size: 14px }
 #breadcrumbs button[aria-current] { color: #e4f4ff }
-#fileList { list-style: none; margin: 4px 0 0; padding: 0 }
-#fileList li { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line) }
+#fileList,#trashList { list-style: none; margin: 4px 0 0; padding: 0 }
+:is(#fileList,#trashList) li { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line) }
 .entry { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 }
 .entry svg { flex-shrink: 0; color: #9cbbe6 }
 .entry.folder svg { color: var(--accent) }
@@ -118,16 +118,16 @@ progress::-moz-progress-bar { background: var(--bar) }
 .fileActions button:hover:enabled { background: #1b3448 }
 .fileActions .download { color: var(--accent) }
 .fileActions .remove { color: #ffb3a7 }
-#empty { text-align: center; padding: 24px 8px; border-top: 1px solid var(--line) }
-#operation { width: min(420px,94%); padding: 24px; background: #112434; color: #edf6ff; border: 1px solid var(--line); border-radius: 16px }
-#operation::backdrop { background: #030910c9 }
-#opTitle { font-size: 22px; margin: 0 }
+#empty,#trashEmpty { text-align: center; padding: 24px 8px; border-top: 1px solid var(--line) }
+dialog { width: min(420px,94%); padding: 24px; background: #112434; color: #edf6ff; border: 1px solid var(--line); border-radius: 16px }
+dialog::backdrop { background: #030910c9 }
+dialog h2 { font-size: 22px; margin: 0 }
 #opConfirm.danger { background: #ffafa2; color: #461c15 }
 @media (max-width: 680px) {
   #dropZone { padding: 14px; justify-content: center }
   #dropZone .row { width: 100%; gap: 8px }
   #dropZone button { flex: 1; padding-inline: 4px; font-size: 15px }
-  #fileList li { display: block; padding-bottom: 7px }
+  :is(#fileList,#trashList) li { display: block; padding-bottom: 7px }
   .fileActions { margin-top: 5px; justify-content: flex-end; gap: 4px }
   .fileActions button { padding: 7px 10px; min-height: 42px }
   #quota { padding: 12px }
@@ -139,4 +139,34 @@ progress::-moz-progress-bar { background: var(--bar) }
   .fileActions button { padding: 5px 7px }
   .entry { gap: 8px }
   .dropHint { gap: 8px }
+}
+
+.vault-summary { padding: 14px 0; border-bottom: 1px solid var(--line); font-size: 14px }
+.vault-summary .hint { margin-top: 3px; font-size: 13px }
+.vault-summary strong,.entry .shared { color: var(--accent) }
+.entry .legacy,.feedback { color: var(--warn) }
+.fileActions { justify-content: flex-end; flex-wrap: wrap; max-width: 56% }
+#space .tabs button { font-size: 15px; padding-inline: 5px }
+#draft { font-size: 12px; color: var(--warn) }
+#trash .toolbar { margin-bottom: 12px }
+#trashList { margin-top: 16px }
+button.warn { color: #ffb3a7; background: transparent; border-color: #6f4d51; font-size: 14px; min-height: 40px }
+#shareItem { overflow-wrap: anywhere; unicode-bidi: isolate }
+dialog { max-height: 92vh; max-height: 92svh; overflow-y: auto }
+dialog .feedback:not(:empty) { margin-top: 14px; font-size: 14px }
+#copyKey { margin-top: 8px; width: 100% }
+label.check { display: flex; align-items: center; gap: 10px; cursor: pointer }
+label.check input { width: 19px; height: 19px; accent-color: var(--accent); margin: 0; padding: 0 }
+#shareLink { font-size: 14px; overflow-wrap: anywhere }
+@media (max-width: 740px) {
+  :is(#fileList,#trashList) li { display: block; padding-bottom: 7px }
+  .fileActions { max-width: none; margin-top: 5px }
+  .vault-summary > div { flex: 1; min-width: 175px }
+  dialog { padding: 18px }
+}
+@media (max-width: 410px) {
+  #space .tabs button { font-size: 14px; padding-inline: 2px }
+  #draft { display: block }
+  .fileActions { justify-content: start; gap: 1px }
+  .fileActions button { flex: 1 0 auto; padding-inline: 5px }
 }

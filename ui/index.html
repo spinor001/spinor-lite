@@ -6,6 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>个人空间 · Spinor Lite</title>
   <link rel="stylesheet" href="/app/style.css">
+  <script defer src="/app/vault.js"></script>
   <script defer src="/app/app.js"></script>
 </head>
 <body>
@@ -42,7 +43,7 @@
           <div id="loginFields">
             <label for="password">密码</label>
             <input name="password" id="password" type="password" autocomplete="current-password"
-              required placeholder="请输入注册时生成的密码">
+              required pattern="[a-zA-Z0-9_\-]{43}" title="请使用注册时生成的登录密码，不能使用恢复密钥" placeholder="请输入注册时生成的密码">
           </div>
           <p id="createHint" class="info" hidden>注册后会生成一份随机密码。密码只显示一次，丢失后无法找回。</p>
           <button id="submit" type="submit" class="primary">登录</button>
@@ -65,6 +66,7 @@
         <nav class="tabs" aria-label="个人空间">
           <button id="driveTab" type="button" aria-pressed="true">我的网盘</button>
           <button id="noteTab" type="button" aria-pressed="false">私人文本<span id="draft" hidden> · 未保存</span></button>
+          <button id="trashTab" type="button" aria-pressed="false">回收站</button>
         </nav>
         <div id="quota" hidden>
           <div class="row details">
@@ -90,6 +92,13 @@
             <button type="button" id="newFolder">新建文件夹</button>
           </div>
         </div>
+        <div class="vault-summary row">
+          <div>
+            <strong id="vaultState">文件内容端到端加密</strong>
+            <p class="hint">新文件在本机加密。文件名、目录和私人文本不加密。</p>
+          </div>
+          <button type="button" id="vaultAction" class="subtle" hidden>锁定</button>
+        </div>
         <details id="failures" hidden>
           <summary id="failedCount"></summary>
           <ul id="failedNames"></ul>
@@ -112,6 +121,18 @@
         <ul id="fileList" aria-label="文件列表"></ul>
         <p id="empty" class="hint"></p>
       </section>
+      <section id="trash" hidden aria-label="回收站">
+        <div class="row toolbar">
+          <strong id="trashCount">回收站</strong>
+          <div class="row">
+            <button type="button" class="subtle" id="refreshTrash">刷新</button>
+            <button type="button" id="emptyTrash" class="warn">清空回收站</button>
+          </div>
+        </div>
+        <p class="hint">删除后保留约 30 天，期间仍占用容量和项目数。恢复到原目录，原目录不存在时恢复到根目录。原分享链接不会恢复。</p>
+        <ul id="trashList" aria-label="已删除的项目"></ul>
+        <p class="hint" id="trashEmpty">回收站为空。</p>
+      </section>
       <section id="editor" hidden aria-label="私人文本">
         <textarea id="note" rows="9" aria-label="私人文本" aria-describedby="size quotaHint"
           placeholder="在这里输入文本，保存后可在其他设备登录读取。" autocomplete="off" spellcheck="false"></textarea>
@@ -121,7 +142,7 @@
             <span>上限 1 MiB</span>
           </div>
           <progress id="meter" max="131072" value="0" aria-label="原文用量占当前容量的比例"></progress>
-          <p class="hint" id="quotaHint">文件和私人文本共享 1 MiB 上限。文本按 UTF-8 原文计量。</p>
+          <p class="hint" id="quotaHint">文件和私人文本共享 1 MiB 上限。文本按 UTF-8 原文计量，不加密。</p>
         </div>
         <p id="modified" class="hint"></p>
         <p id="storage" class="hint"></p>
@@ -150,6 +171,66 @@
         <button type="submit" class="primary" id="opConfirm">确定</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="vaultDialog" aria-labelledby="vaultTitle">
+    <form id="vaultForm" method="dialog" autocomplete="off">
+      <h2 id="vaultTitle">解锁加密文件</h2>
+      <p class="hint">以 SL1. 开头的恢复密钥仅在当前页面内存中使用，刷新或退出后需重新输入。它与登录密码相互独立。</p>
+      <div id="keySetup" hidden>
+        <p class="info">请立即把密钥保存到安全的密码管理器。只显示一次，遗失后无法解密文件。不要把密钥发给他人。</p>
+        <label for="newKey">恢复密钥</label>
+        <textarea id="newKey" rows="2" spellcheck="false" autocomplete="off" readonly></textarea>
+        <button type="button" id="copyKey">复制恢复密钥</button>
+        <label class="check"><input type="checkbox" id="keySaved">我已妥善保存恢复密钥</label>
+      </div>
+      <div id="keyEntry">
+        <label for="recoveryKey">输入恢复密钥</label>
+        <input id="recoveryKey" type="password" autocomplete="off" spellcheck="false" autocapitalize="none">
+      </div>
+      <p id="keyMessage" class="feedback" role="status"></p>
+      <div class="row actions">
+        <button type="button" id="cancelKey">取消</button>
+        <button type="submit" class="primary" id="unlock">解锁</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="shareDialog" aria-labelledby="shareTitle">
+    <h2 id="shareTitle">分享文件</h2>
+    <p id="shareItem" class="hint"></p>
+    <form id="shareForm" method="dialog" autocomplete="off">
+      <p class="info" id="replaceHint" hidden>创建新链接会使此前的分享链接立即失效。</p>
+      <label for="shareDuration">有效期</label>
+      <select id="shareDuration">
+        <option value="60">1 分钟</option>
+        <option value="3600">1 小时</option>
+        <option value="86400" selected>1 天</option>
+        <option value="604800">7 天</option>
+        <option value="2592000">30 天</option>
+        <option value="custom">自定义</option>
+      </select>
+      <div id="customTime" hidden>
+        <label for="shareMinutes">分钟数（1–43200）</label>
+        <input id="shareMinutes" type="number" min="1" max="43200" step="1" inputmode="numeric">
+      </div>
+      <label for="sharePassword">独立分享密码（可选）</label>
+      <input id="sharePassword" type="password" maxlength="256" autocomplete="new-password" placeholder="8–128 个字符，请勿复用其他密码">
+      <p class="hint">不设置密码时，任何获得完整链接的人都可下载。请只发给信任的人，密码另行传递。</p>
+      <div class="row actions">
+        <button type="button" id="cancelShare">取消</button>
+        <button type="submit" id="createShare" class="primary">生成链接</button>
+      </div>
+    </form>
+    <div id="shareResult" hidden>
+      <p class="info">完整链接只显示这一次，请立即复制。别人可能转发链接，取消分享无法收回已下载的副本。</p>
+      <label for="shareLink">完整分享链接</label>
+      <textarea id="shareLink" readonly rows="4" spellcheck="false" autocomplete="off"></textarea>
+      <p class="hint" id="shareExpiry"></p>
+      <div class="row actions">
+        <button type="button" id="closeShare">完成</button>
+        <button type="button" id="copyShare" class="primary">复制链接</button>
+      </div>
+    </div>
+    <p id="shareMessage" class="feedback" role="status"></p>
   </dialog>
 </body>
 </html>
