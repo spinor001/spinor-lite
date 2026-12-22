@@ -6,7 +6,15 @@
 
 ## 注册登录
 
-打开个人空间，使用 3–32 位字母、数字、下划线注册，英文字母不区分大小写。注册时服务器生成 256 位随机密码，请立即存入密码管理器。密码只返回一次，目前无法找回。不接受自选密码。每个账号保存一条最多 4096 字节的 UTF-8 文本，后写覆盖先写。文本以明文存入 D1，Cloudflare 账号管理员可以直接查看数据库，请勿存储高敏感内容。
+打开个人空间，使用 3–32 位字母、数字、下划线注册，英文字母不区分大小写。注册时服务器生成 256 位随机密码，请立即存入密码管理器。密码只返回一次，目前无法找回。不接受自选密码。每个账号保存一条 UTF-8 文本，后写覆盖先写。压缩不提供端到端加密，请勿存储高敏感内容。
+
+## 容量和自动分片
+
+- 每个账号从 128 KiB（131,072 字节）起步。容量按原文 UTF-8 字节数向上取整至 128 KiB 的整数倍，上限 1 MiB（1,048,576 字节）。覆盖为较小文本时容量自动回落。没有预留整块物理空间。超过上限返回 HTTP 413，保留上次成功写入的数据。
+- D1 保存账号与会话。每个用户的 UUID 自动路由到独立的 SQLite Durable Object，文本与实时通知使用同一个对象。无需手工选库。只有保存时才写入文本记录，原文与压缩结果择小保存，极短内容直接保存。元数据与负载作为一个键原子提交。
+- 旧 D1 private_state 表仅用于兼容旧记录。读取优先使用新分片，找不到时回读旧数据，首次覆盖后使用新分片。清空时也清除旧记录。运维人员清理账号前应先用该账号删除文本，再删除 D1 账号。仅回退代码到旧版本会看不到新分片的数据，回退时应保留新版读取逻辑。
+- 页面显示原文字节数、当前容量、压缩后负载和节省比例。SQLite 页、索引和元数据会额外占用空间，缩容后数据库物理大小可能不会立即下降。
+- 使用免费套餐下的 SQLite Durable Objects 共享存储，受[账户总容量和每日配额](https://developers.cloudflare.com/durable-objects/platform/pricing/)约束。容量上限不等于每个注册用户都有等额的保留空间。没有付费存储回退。
 
 ## 用户 API
 
@@ -21,9 +29,12 @@
 | POST /auth/login | `{"username":"alice","password":"注册时的密码"}`，创建新会话 |
 | GET /auth/me | 返回当前用户名与到期时间（毫秒） |
 | POST /auth/logout | `{}`，撤销当前会话并关闭对应实时连接 |
-| PUT /state | `{"value":"hello"}`，仅保存当前账号的文本，返回 updated 毫秒时间戳 |
-| GET /state | 新账号为 null，否则返回 value、updated |
+| PUT /state | `{"value":"hello"}`，仅保存当前账号的文本，返回 updated 毫秒时间戳和 storage |
+| GET /state | 新账号为 null，否则返回 value、updated、storage |
+| DELETE /state | 清空当前用户的文本，保留账号与会话 |
 | WebSocket /live | 使用支持认证头的客户端。只接收当前用户的 changed 通知，收到通知或重连后主动读取最新值，ping 可得到 pong |
+
+storage 中 bytes 为原文字节数，storedBytes 为存储的负载字节数，capacity 为当前容量，maxBytes 为上限，encoding 取 gzip 或 identity。旧管理客户端仍然使用独立的 D1 管理记录和原来的 4096 字节请求体限制。
 
 注册、登录、写入分别限制为每个来源 IP 每分钟 6 次、20 次和每账号每分钟 30 次。限流按 Cloudflare 边缘位置生效，遇到 429 请稍后重试。账号表只存随机密码的摘要，会话表只存令牌摘要。旧管理令牌仅能访问独立的原有状态和通知，不能调用用户管理接口。
 
@@ -46,7 +57,7 @@ printf '%s' '你好' | node client.mjs set
 
 ## 本地验证
 
-Node 24 下运行 npm ci，在本地 .dev.vars 设置 ADMIN_TOKEN 为随机生成的 64 位十六进制字符串。运行 npx wrangler d1 execute spinor-lite-db --local --file schema.sql，再运行 npm run dev。另开终端执行 npm test，运行管理接口与双账号隔离测试。测试只针对本地环境，频繁重复执行可能触发注册限流。
+Node 24 下运行 npm ci，在本地 .dev.vars 设置 ADMIN_TOKEN 为随机生成的 64 位十六进制字符串。运行 npx wrangler d1 execute spinor-lite-db --local --file schema.sql，再运行 npm run dev。另开终端执行 npm test，运行管理接口、双账号隔离、容量边界、压缩往返及超限保护测试。测试只针对本地环境，频繁重复执行可能触发注册限流。
 
 ## 发布
 

@@ -4,6 +4,11 @@ const el = id => document.getElementById(id)
 const note = el('note')
 const tabs = 'BroadcastChannel' in window ? new BroadcastChannel('spinor-lite-auth') : null
 const bytes = new TextEncoder()
+const step = 128 * 1024
+const limit = 1024 * 1024
+const number = new Intl.NumberFormat('zh-CN')
+let storage = null
+let measureTimer
 let registering = false
 let user = ''
 let busy = false
@@ -18,14 +23,41 @@ function message(text = '', error = false) {
 function dirty() {
   return loaded && note.value !== saved
 }
+function measure() {
+  clearTimeout(measureTimer)
+  const changed = dirty()
+  const current = changed ? null : storage
+  const length = current?.bytes ?? bytes.encode(note.value).length
+  const capacity = current?.capacity ?? Math.min(limit, Math.max(1, Math.ceil(length / step)) * step)
+  const over = length > limit
+  const cap = capacity === limit ? '1 MiB' : capacity / 1024 + ' KiB'
+  el('size').textContent = over
+    ? '原文 ' + number.format(length) + ' 字节，超出 ' + number.format(length - limit) + ' 字节'
+    : '原文 ' + number.format(length) + ' 字节 / ' + cap
+  el('meter').max = capacity
+  el('meter').value = Math.min(length, capacity)
+  el('size').classList.toggle('error', over)
+  el('meter').classList.toggle('error', over)
+  el('save').disabled = busy || !changed || over
+  return changed && !over
+}
+
+function describeStorage(info) {
+  if (!info) return ''
+  const {bytes, storedBytes, encoding} = info
+  const percent = bytes ? 100 * (bytes - storedBytes) / bytes : 0
+  const savings = percent === 0 ? '0%' : percent < 0.1 ? '不足 0.1%' :
+    percent > 99.9 ? '超过 99.9%' : percent.toFixed(1) + '%'
+  const format = encoding === 'gzip' ? 'gzip 压缩后 ' : '原样存储 '
+  return '上次保存的文本负载 · ' + format + number.format(storedBytes) +
+    ' 字节，节省 ' + savings + '（不含数据库开销）'
+}
+
 function controls() {
   document.querySelectorAll('button').forEach(button => { button.disabled = busy })
   el('username').readOnly = el('password').readOnly = busy
   note.readOnly = busy || !loaded
-  const length = bytes.encode(note.value).length
-  el('size').textContent = length + ' / 4096 字节'
-  el('size').classList.toggle('error', length > 4096)
-  el('save').disabled = busy || !dirty() || length > 4096
+  measure()
 }
 function show(view) {
   for (const id of ['auth', 'backup', 'editor', 'retry']) el(id).hidden = id !== view
@@ -50,6 +82,8 @@ function reset() {
   user = saved = note.value = el('issued').value = ''
   el('newUser').textContent = el('owner').textContent = el('modified').textContent = ''
   el('credentials').reset()
+  storage = null
+  el('storage').textContent = ''
   loaded = false
   mode(false)
   show('auth')
@@ -64,7 +98,7 @@ async function request(path, method = 'GET', data) {
   const response = await fetch(path, {
     method, headers, body: JSON.stringify(data), mode: 'same-origin',
     credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-    signal: AbortSignal.timeout(15000)
+    signal: AbortSignal.timeout(path === '/state' ? 90000 : 15000)
   })
   const result = await response.json()
   if (version !== revision) throw new Error('session changed')
@@ -102,15 +136,18 @@ async function run(action) {
   }
 }
 
-function markSaved(updated) {
+function markSaved(updated, info) {
   saved = note.value
+  storage = info ?? null
+  el('storage').textContent = describeStorage(storage)
   loaded = true
   el('modified').textContent = updated ? '已保存 ' + new Date(updated).toLocaleString('zh-CN') : '还没有保存过文本'
 }
 async function read() {
+  message('正在读取文本，请稍候…')
   const data = await request('/state')
   note.value = data?.value ?? ''
-  markSaved(data?.updated)
+  markSaved(data?.updated, data?.storage)
   message()
 }
 async function enter() {
@@ -118,7 +155,6 @@ async function enter() {
   el('newUser').textContent = ''
   el('owner').textContent = user
   show('editor')
-  message('正在读取文本…')
   await read()
 }
 function start() {
@@ -163,15 +199,34 @@ el('copy').onclick = async () => {
   }
 }
 el('continue').onclick = () => run(enter)
-note.oninput = () => {
-  controls()
-  message()
+// Large multiline pastes can spend seconds in Chromium's rich editing path.
+// Replace the plain-text selection once and keep the byte counter in sync.
+function insertLargeText(event, text) {
+  if (note.readOnly || !event.cancelable || !text || text.length < 16384) return
+  event.preventDefault()
+  note.setRangeText(text, note.selectionStart, note.selectionEnd, 'end')
+  note.dispatchEvent(new Event('input',{bubbles:true}))
 }
-el('save').onclick = () => run(async () => {
-  const result = await request('/state', 'PUT', {value: note.value})
-  markSaved(result.updated)
-  message('已保存到当前账号。')
+note.addEventListener('paste', event => insertLargeText(event,event.clipboardData?.getData('text/plain')))
+note.addEventListener('beforeinput', event => {
+  if (!event.isComposing && event.inputType === 'insertText') insertLargeText(event,event.data)
 })
+note.oninput = () => {
+  message()
+  // Avoid re-encoding a large document on every keystroke.
+  clearTimeout(measureTimer)
+  if (note.textLength < 32768) measure()
+  else measureTimer = setTimeout(measure, 120)
+}
+el('save').onclick = () => {
+  if (!measure()) return
+  run(async () => {
+    message('正在保存，请保持页面打开…')
+    const result = await request('/state', 'PUT', {value: note.value})
+    markSaved(result.updated, result.storage)
+    message('已保存到当前账号。')
+  })
+}
 function canDiscard() {
   return !dirty() || confirm('当前修改还未保存，确定放弃修改吗？')
 }

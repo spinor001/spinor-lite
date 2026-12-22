@@ -1,3 +1,4 @@
+import { privateState } from './storage.js'
 import { DurableObject } from 'cloudflare:workers'
 import { fail, identify, json, logout, readBody, signIn } from './auth.js'
 
@@ -5,24 +6,23 @@ import { fail, identify, json, logout, readBody, signIn } from './auth.js'
 // Recheck the room's active sessions before sending any private notification.
 export class Live extends DurableObject {
   async fetch(request) {
+    if (new URL(request.url).pathname === '/private-state') {
+      try {
+        const response = await privateState(request,this.ctx.storage,this.env.DB)
+        if (request.method !== 'GET') this.ctx.waitUntil(this.notify(request.headers.get('X-Owner')))
+        return response
+      } catch (err) {
+        if (err instanceof Response) return err
+        return json({error:'storage_unavailable'},503)
+      }
+    }
     if (request.method === 'POST') {
       const {owner, revoke} = await request.json()
       if (revoke) {
         for (const ws of this.ctx.getWebSockets(revoke)) ws.close(1008,'signed out')
         return new Response(null,{status:204})
       }
-      const sockets = this.ctx.getWebSockets()
-      if (sockets.length) {
-        const valid = owner ? new Set((await this.env.DB.prepare(
-          'SELECT digest FROM sessions WHERE owner=? AND expires>?'
-        ).bind(owner,Date.now()).all()).results.map(row=>row.digest)) : null
-        for (const ws of sockets) {
-          try {
-            if (valid && !valid.has(this.ctx.getTags(ws)[0])) ws.close(1008,'session expired')
-            else ws.send('changed')
-          } catch { /* A client may have disconnected while D1 was queried. */ }
-        }
-      }
+      await this.notify(owner)
       return new Response(null,{status:204})
     }
     const [client,server] = Object.values(new WebSocketPair())
@@ -30,6 +30,20 @@ export class Live extends DurableObject {
     this.ctx.acceptWebSocket(server,digest ? [digest] : [])
     if (digest) server.serializeAttachment(Number(request.headers.get('X-Expires')))
     return new Response(null,{status:101,webSocket:client})
+  }
+  async notify(owner) {
+    const sockets = this.ctx.getWebSockets()
+    if (sockets.length) {
+      const valid = owner ? new Set((await this.env.DB.prepare(
+        'SELECT digest FROM sessions WHERE owner=? AND expires>?'
+      ).bind(owner,Date.now()).all()).results.map(row=>row.digest)) : null
+      for (const ws of sockets) {
+        try {
+          if (valid && !valid.has(this.ctx.getTags(ws)[0])) ws.close(1008,'session expired')
+          else ws.send('changed')
+        } catch { /* A client may have disconnected while D1 was queried. */ }
+      }
+    }
   }
   webSocketMessage(ws,msg) {
     const expires = ws.deserializeAttachment()
@@ -104,21 +118,23 @@ async function handle(req,env,ctx) {
     }
     return room.fetch('https://internal/live',{headers})
   }
-  if (method === 'GET') {
-    const statement = user.admin ? env.DB.prepare('SELECT value,updated FROM state WHERE id=1') :
-      env.DB.prepare('SELECT value,updated FROM private_state WHERE owner=?').bind(user.id)
-    return json(await statement.first())
+  if (!user.admin) {
+    if (!['GET','PUT','DELETE'].includes(method)) fail(405,'method')
+    if (method === 'PUT' && !isJSON) fail(415,'json_required')
+    if (method !== 'GET' && !(await env.WRITE_LIMIT.limit({key:user.id})).success) fail(429,'rate_limit')
+    // Keep large request bodies streaming through the Worker. Parse and
+    // compress inside the account's shard, not in the front-end Worker.
+    return room.fetch('https://internal/private-state',{
+      method, headers:{'X-Owner':user.id},
+      body:method === 'PUT' ? req.body : undefined
+    })
   }
+  if (method === 'GET') return json(await env.DB.prepare('SELECT value,updated FROM state WHERE id=1').first())
   if (method !== 'PUT') fail(405,'method')
-  if (!user.admin && !isJSON) fail(415,'json_required')
-  if (!user.admin && !(await env.WRITE_LIMIT.limit({key:user.id})).success) fail(429,'rate_limit')
-  const data = await readBody(req,user.admin ? 4096 : 32768)
+  const data = await readBody(req,4096)
   if (typeof data?.value !== 'string' || Object.keys(data).length !== 1) fail(400,'value_only')
-  if (new TextEncoder().encode(data.value).length > 4096) fail(413,'too_large')
   const updated = Date.now()
-  const statement = user.admin ? env.DB.prepare('INSERT OR REPLACE INTO state(id,value,updated) VALUES(1,?,?)').bind(data.value,updated) :
-    env.DB.prepare('INSERT OR REPLACE INTO private_state(owner,value,updated) VALUES(?,?,?)').bind(user.id,data.value,updated)
-  await statement.run()
+  await env.DB.prepare('INSERT OR REPLACE INTO state(id,value,updated) VALUES(1,?,?)').bind(data.value,updated).run()
   ctx.waitUntil(room.fetch('https://internal/change',{method:'POST',body:JSON.stringify({owner:user.id})}))
   return json({updated})
 }

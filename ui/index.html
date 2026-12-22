@@ -60,11 +60,18 @@
       <section id="editor" hidden>
         <h1>私人文本</h1>
         <p class="hint">当前账号 <strong id="owner"></strong></p>
-        <textarea id="note" rows="9" aria-label="私人文本" aria-describedby="size"
+        <textarea id="note" rows="9" aria-label="私人文本" aria-describedby="size quotaHint"
           placeholder="在这里输入文本，保存后可在其他设备登录读取。" autocomplete="off" spellcheck="false"></textarea>
-        <div class="row details">
-          <span id="modified"></span><span id="size"></span>
+        <div class="usage">
+          <div class="row details">
+            <strong id="size"></strong>
+            <span>上限 1 MiB</span>
+          </div>
+          <progress id="meter" max="131072" value="0" aria-label="原文用量占当前容量的比例"></progress>
+          <p class="hint" id="quotaHint">按 UTF-8 原文计量，每 128 KiB 自动扩缩容量。</p>
         </div>
+        <p id="modified" class="hint"></p>
+        <p id="storage" class="hint"></p>
         <div class="row actions">
           <button type="button" id="refresh">重新读取</button>
           <button type="button" id="save" class="primary">保存</button>

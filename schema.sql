@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_by_owner ON sessions(owner, expires DESC);
+-- Legacy 4 KiB fallback only. New user notes live in per-account Durable Objects.
 CREATE TABLE IF NOT EXISTS private_state (
   owner TEXT PRIMARY KEY NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   value TEXT NOT NULL CHECK(length(CAST(value AS BLOB)) <= 4096),

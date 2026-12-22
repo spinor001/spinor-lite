@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {setTimeout as wait} from 'node:timers/promises'
 import WebSocket from 'ws'
+import {randomBytes} from 'node:crypto'
 const base = process.argv[2] || 'http://127.0.0.1:8798'
 assert.ok(['http://127.0.0.1:8798','https://spinor-lite.spinor-46e.workers.dev','https://spinor-lite-api.pages.dev','https://api.spinor4d.com'].includes(base))
 const run = 'qa_'+crypto.randomUUID().replaceAll('-','').slice(0,16)
@@ -12,7 +13,7 @@ const post = (path,data,status,headers=tokenMode)=>call('/auth/'+path,status,hea
 let checks=0
 function check(pass,reason) {assert.ok(pass,reason); checks++}
 async function call(path,status,headers={},method='GET',data) {
-  const res=await fetch(base+path,{redirect:'error',signal:AbortSignal.timeout(12000),method,
+  const res=await fetch(base+path,{redirect:'error',signal:AbortSignal.timeout(90000),method,
     headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data)})
   check(res.status===status,method+' '+path+' got '+res.status+' expected '+status)
   const body=await res.json()
@@ -25,7 +26,12 @@ async function call(path,status,headers={},method='GET',data) {
 }
 const read = u=>call('/state',200,bearer(u))
 const write = (u,value,code=200)=>call('/state',code,bearer(u),'PUT',{value})
-const register = suffix=>post('register',{username:run+suffix},201)
+const fixtures=[]
+async function register(suffix) {
+  const user=await post('register',{username:run+suffix},201)
+  fixtures.push(user)
+  return user
+}
 async function connect(user) {
   const ws=new WebSocket(base.replace(/^http/,'ws')+'/live',{headers:bearer(user),handshakeTimeout:10000})
   ws.changes=0
@@ -33,7 +39,7 @@ async function connect(user) {
   await once(ws,'open')
   return ws
 }
-const timer=setTimeout(()=>{console.error('timeout');process.exit(1)},70000)
+const timer=setTimeout(()=>{console.error('timeout');process.exit(1)},240000)
 try {
   const [a,b]=await Promise.all([register('a'),register('b')])
   check(a.password!==b.password && a.token!==b.token && a.password?.length===43,'independent credentials')
@@ -73,14 +79,49 @@ try {
   wb.close()
   const expected={...cookie,'X-Spinor-User':a.username}
   check((await call('/state',200,expected)).value==='alpha 隐私','separate browser session valid')
+  await call('/state',401,stale,'DELETE')
+  await call('/state',200,expected,'DELETE')
+  check((await call('/state',200,expected))===null,'A cleared')
+  check((await read(b)).value==='beta','deletion isolated')
   await post('logout',{},200,expected)
   await call('/auth/me',401,cookie)
-  await write(b,'🙂'.repeat(1025),413)
+  await write(b,'🙂'.repeat(1025))
   await write(b,'🙂'.repeat(1024))
   check((await read(b)).value==='🙂'.repeat(1024),'4096 byte limit')
+  const step=131072, max=1048576
+  async function roundTrip(value,capacity,encoding) {
+    const bytes=Buffer.byteLength(value)
+    const meta=await write(b,value)
+    const copy=await read(b)
+    check(copy?.value===value && meta.updated===copy.updated,'round-trip '+bytes)
+    check(meta.storage?.bytes===bytes && meta.storage.capacity===capacity && meta.storage.maxBytes===max,'quota '+bytes)
+    check(meta.storage.encoding===encoding && (encoding==='gzip' ? meta.storage.storedBytes<bytes : meta.storage.storedBytes===bytes),'encoding '+bytes)
+    check(JSON.stringify(copy.storage)===JSON.stringify(meta.storage),'metadata '+bytes)
+    console.log('bytes',bytes,'capacity',capacity,encoding,meta.storage.storedBytes)
+  }
+  await roundTrip('🙂'.repeat(step/4),step,'gzip')
+  await roundTrip('x'.repeat(step+1),2*step,'gzip')
+  const chinese='数据'.repeat(Math.floor(max/6))+'abcd'
+  await roundTrip(chinese,max,'gzip')
+  await write(b,chinese+'!',413)
+  check((await read(b)).value===chinese,'oversize leaves committed record unchanged')
+  await roundTrip(randomBytes(max*3/4).toString('base64'),max,'gzip')
+  await roundTrip('\0'.repeat(max),max,'gzip')
+  await roundTrip('\uFEFFhi',step,'identity')
+  await roundTrip('',step,'identity')
+  await call('/state',200,bearer(b),'DELETE')
+  check(await read(b)===null,'deleted state remains empty')
   await post('logout',{},200,bearer(b))
   console.log(checks+' checks passed')
 } catch (error) {
   console.error(error.message,error.stack.split('\n').slice(1,4))
+  for (const {username,password} of fixtures) {
+    try {
+      const auth=await post('login',{username,password},200)
+      await call('/state',200,bearer(auth),'DELETE')
+      await post('logout',{},200,bearer(auth))
+      console.log('Cleared temporary note:',username)
+    } catch { console.error('Cleanup pending:',username) }
+  }
   process.exit(1)
 } finally { clearTimeout(timer) }
